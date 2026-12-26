@@ -130,6 +130,7 @@ void applyKv(const std::map<std::string, std::string>& kv, AppSettings& s) {
     readBool(kv, "autosaveEnabled",      s.autosaveEnabled);
     readBool(kv, "autosavePeriodic",     s.autosavePeriodic);
     readBool(kv, "deleteSketchRemovesBodies", s.deleteSketchRemovesBodies);
+    readBool(kv, "sketchMultiSelectClearOnEmptySpace", s.sketchMultiSelectClearOnEmptySpace);
     readIntClamped(kv, "autosaveIntervalMin", s.autosaveIntervalMin, 1, 60);
     readBool(kv, "invertCubeDrag",       s.invertCubeDrag);
     readFloat(kv, "doubleClickTimeSec",  s.doubleClickTimeSec);
@@ -484,6 +485,8 @@ bool SettingsIO::save(const std::string& path, const AppSettings& s) {
     ofs << "autosaveEnabled = "     << (s.autosaveEnabled ? "true" : "false") << "\n";
     ofs << "autosavePeriodic = "    << (s.autosavePeriodic ? "true" : "false") << "\n";
     ofs << "deleteSketchRemovesBodies = " << (s.deleteSketchRemovesBodies ? "true" : "false") << "\n";
+    ofs << "sketchMultiSelectClearOnEmptySpace = "
+        << (s.sketchMultiSelectClearOnEmptySpace ? "true" : "false") << "\n";
     ofs << "autosaveIntervalMin = " << s.autosaveIntervalMin << "\n";
     ofs << "invertCubeDrag = "      << (s.invertCubeDrag ? "true" : "false") << "\n";
     ofs << "doubleClickTimeSec = "  << s.doubleClickTimeSec  << "\n";
@@ -625,6 +628,8 @@ bool SettingsIO::exportJson(const std::string& path, const AppSettings& s) {
     ofs << "  \"autosaveEnabled\": "         << b(s.autosaveEnabled)    << ",\n";
     ofs << "  \"autosavePeriodic\": "        << b(s.autosavePeriodic)   << ",\n";
     ofs << "  \"deleteSketchRemovesBodies\": " << b(s.deleteSketchRemovesBodies) << ",\n";
+    ofs << "  \"sketchMultiSelectClearOnEmptySpace\": "
+        << b(s.sketchMultiSelectClearOnEmptySpace) << ",\n";
     ofs << "  \"autosaveIntervalMin\": "     << s.autosaveIntervalMin   << ",\n";
     ofs << "  \"invertCubeDrag\": "          << b(s.invertCubeDrag)     << ",\n";
     ofs << "  \"doubleClickTimeSec\": "      << s.doubleClickTimeSec    << ",\n";

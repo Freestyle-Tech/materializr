@@ -316,7 +316,20 @@ void Application::renderImTouchLayout() {
                 m_sketchTool->getMode() == SketchToolMode::Reference;
             tip(refMode
                 ? materializr::tr("Multi-select (Reference): tap an edge to copy the whole connected contour\n(the touch equivalent of holding Ctrl)")
+                : m_inSketchMode && m_sketchTool &&
+                  m_sketchTool->getMode() == SketchToolMode::Select
+                ? materializr::tr("Multi-select: add taps to the current selection\n(the touch equivalent of holding Ctrl)\nTap the arrow next to Multi to change empty-space behavior.")
                 : materializr::tr("Multi-select: add taps to the current selection\n(the touch equivalent of holding Ctrl)"));
+            const bool showMultiOptions = m_multiSelectToggle && m_inSketchMode &&
+                m_sketchTool && m_sketchTool->getMode() == SketchToolMode::Select;
+            bool optionsClicked = false;
+            if (showMultiOptions) {
+                ImGui::SameLine(0.0f, 2.0f * s);
+                optionsClicked = touchui::pillButton(
+                    "multi_options", MZ_ICON_MENU_DOWN, nullptr, m_multiSelectToggle);
+                tip(materializr::tr("Choose what tapping empty space does in Multi-Select"));
+            }
+            renderMultiSelectOptionsPopup(optionsClicked);
             ImGui::SameLine(0.0f, 8.0f * s);
         }
         // Inference level, in sketch mode - the same live cycle the modern

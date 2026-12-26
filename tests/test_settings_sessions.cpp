@@ -50,6 +50,23 @@ TEST(SettingsSessions, DisplayUnitRoundTripsAndClamps) {
     fs::remove(p);
 }
 
+TEST(SettingsSessions, SketchMultiSelectEmptyTapPreferenceRoundTrips) {
+    const std::string p = tmpCfg("multiselect_empty_tap");
+    AppSettings settings;
+    EXPECT_TRUE(settings.sketchMultiSelectClearOnEmptySpace);
+
+    settings.sketchMultiSelectClearOnEmptySpace = false;
+    ASSERT_TRUE(SettingsIO::save(p, settings));
+    EXPECT_FALSE(SettingsIO::load(p).sketchMultiSelectClearOnEmptySpace);
+
+    bool ok = false;
+    ASSERT_TRUE(SettingsIO::exportJson(p, settings));
+    AppSettings imported = SettingsIO::importJson(p, &ok);
+    ASSERT_TRUE(ok);
+    EXPECT_FALSE(imported.sketchMultiSelectClearOnEmptySpace);
+    fs::remove(p);
+}
+
 TEST(SettingsSessions, RoundTripsOpenTabsAndActiveIndex) {
     const std::string p = tmpCfg("roundtrip");
     AppSettings s;

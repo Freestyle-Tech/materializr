@@ -108,6 +108,8 @@ void Application::renderModernLayout() {
         const bool showMulti = !m_inSketchMode ||
             (m_sketchTool && (m_sketchTool->getMode() == SketchToolMode::Select ||
                               m_sketchTool->getMode() == SketchToolMode::Reference));
+        const bool showMultiOptions = m_multiSelectToggle && m_inSketchMode &&
+            m_sketchTool && m_sketchTool->getMode() == SketchToolMode::Select;
         // Context-clear labels so nobody discards a whole sketch by reflex: while
         // a draw tool is running the buttons act on its SHAPE (Finish / Cancel);
         // with no tool running (e.g. Select/move) they act on the SKETCH, and say
@@ -158,6 +160,8 @@ void Application::renderModernLayout() {
                      touchui::pillButtonWidth(MZ_ICON_DISCARD, exitLbl) + sp * 2;
         if (showMulti)
             total += touchui::pillButtonWidth(MZ_ICON_SELECT, materializr::tr("Multi")) + sp;
+        if (showMultiOptions)
+            total += touchui::pillButtonWidth(MZ_ICON_MENU_DOWN) + 2.0f * s;
         // Logo menu button (top-left): the emblem IS the menu, then the tab row.
         {
             const float bh0 = 44.0f * s;
@@ -319,7 +323,18 @@ void Application::renderModernLayout() {
                 m_sketchTool->getMode() == SketchToolMode::Reference;
             tip(refMode
                 ? materializr::tr("Multi-select (Reference): tap an edge to copy the whole connected contour\n(the touch equivalent of holding Ctrl)")
+                : m_inSketchMode && m_sketchTool &&
+                  m_sketchTool->getMode() == SketchToolMode::Select
+                ? materializr::tr("Multi-select: add taps to the current selection\n(the touch equivalent of holding Ctrl)\nTap the arrow next to Multi to change empty-space behavior.")
                 : materializr::tr("Multi-select: add taps to the current selection\n(the touch equivalent of holding Ctrl)"));
+            bool optionsClicked = false;
+            if (showMultiOptions) {
+                ImGui::SameLine(0.0f, 2.0f * s);
+                optionsClicked = touchui::pillButton(
+                    "multi_options", MZ_ICON_MENU_DOWN, nullptr, m_multiSelectToggle);
+                tip(materializr::tr("Choose what tapping empty space does in Multi-Select"));
+            }
+            renderMultiSelectOptionsPopup(optionsClicked);
             ImGui::SameLine(0.0f, sp);
             ImGui::SetCursorPosY(cy);
         }

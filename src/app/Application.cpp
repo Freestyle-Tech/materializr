@@ -1936,6 +1936,7 @@ AppSettings Application::currentSettings() const {
     s.autosaveEnabled = m_autosaveEnabled;
     s.autosavePeriodic = m_autosavePeriodic;
     s.deleteSketchRemovesBodies = m_deleteSketchRemovesBodies;
+    s.sketchMultiSelectClearOnEmptySpace = m_sketchMultiSelectClearOnEmptySpace;
     s.autosaveIntervalMin = m_autosaveIntervalMin;
     s.invertCubeDrag = m_invertCubeDrag;
     s.doubleClickTimeSec = m_doubleClickTime;
@@ -2148,6 +2149,7 @@ void Application::applyAppSettings(const AppSettings& s) {
     m_autosaveEnabled = s.autosaveEnabled;
     m_autosavePeriodic = s.autosavePeriodic;
     m_deleteSketchRemovesBodies = s.deleteSketchRemovesBodies;
+    m_sketchMultiSelectClearOnEmptySpace = s.sketchMultiSelectClearOnEmptySpace;
     m_autosaveIntervalMin = s.autosaveIntervalMin;
     m_invertCubeDrag = s.invertCubeDrag;
     m_doubleClickTime = s.doubleClickTimeSec;

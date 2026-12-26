@@ -104,6 +104,7 @@ struct AppSettings {
     float mouseSensitivity  = 1.0f;
     bool autosaveEnabled    = false; // save automatically on project/tab close
     bool deleteSketchRemovesBodies = false; // deleting a sketch also deletes the bodies it created
+    bool sketchMultiSelectClearOnEmptySpace = true;
     bool autosavePeriodic   = false; // also re-save a saved project every autosaveIntervalMin
     int  autosaveIntervalMin = 5;
     bool invertCubeDrag     = false; // ViewCube drag-to-orbit direction

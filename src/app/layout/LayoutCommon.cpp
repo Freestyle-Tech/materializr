@@ -951,4 +951,24 @@ void Application::renderRailFilletChamferMenu(bool isChamfer, bool clicked, bool
     }
 }
 
+void materializr::Application::renderMultiSelectOptionsPopup(bool openRequested) {
+    if (!m_multiSelectToggle || !m_inSketchMode || !m_sketchTool ||
+        m_sketchTool->getMode() != SketchToolMode::Select)
+        return;
+
+    if (openRequested)
+        ImGui::OpenPopup("##MultiSelectOptions");
+    bool open = ImGui::BeginPopup("##MultiSelectOptions");
+    if (!open)
+        open = ImGui::BeginPopupContextItem("##MultiSelectOptions");
+    if (open) {
+        if (ImGui::MenuItem(materializr::tr("Clear selection on empty-space tap"),
+                            nullptr, m_sketchMultiSelectClearOnEmptySpace)) {
+            m_sketchMultiSelectClearOnEmptySpace = !m_sketchMultiSelectClearOnEmptySpace;
+            saveAppSettings();
+        }
+        ImGui::EndPopup();
+    }
+}
+
 } // namespace materializr

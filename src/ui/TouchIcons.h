@@ -20,6 +20,7 @@
 #define MZ_ICON_ABOUT      ICON_IC_INFO_CIRCLE
 #define MZ_ICON_KEYBOARD   ICON_IC_TYPE  // closest glyph: text-input "Aa"
 #define MZ_ICON_MENU_BARS  ICON_IC_MENU  // ☰ hamburger (lite shell)
+#define MZ_ICON_MENU_DOWN  ICON_IC_NAV_ARROW_DOWN
 
 // Files
 #define MZ_ICON_OPEN       ICON_IC_FOLDER
