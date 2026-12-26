@@ -332,6 +332,8 @@ private:
     // while it is already active opens a Corner/Center (or Center/2-Point)
     // menu. `wasActive` is the rail entry's active flag from BEFORE the tap.
     void renderRailDrawOriginPopup(bool isRect, bool wasActive, bool clicked, bool inMenuZone = false);
+    // Long-press/right-click context menu attached to the Multi-Select control.
+    void renderMultiSelectOptionsPopup(bool openRequested = false);
     // Fillet / Chamfer on a face selection are one split button in the rails: a tap on the
     // body runs whichever was used last, a tap on the corner wedge opens the choice.
     void renderRailFilletChamferMenu(bool isChamfer, bool clicked, bool inMenuZone);
@@ -1321,8 +1323,10 @@ private:
 #endif
     // Touch multi-select toggle: the finger stand-in for holding Ctrl. While on,
     // the viewport selection code runs as if Ctrl were held (taps add/toggle
-    // instead of replacing). Driven by the on-screen button in the viewport.
+    // instead of replacing); sketch empty-space clearing is separately
+    // controlled by m_sketchMultiSelectClearOnEmptySpace. Driven by the on-screen button in the viewport.
     bool m_multiSelectToggle = false;
+    bool m_sketchMultiSelectClearOnEmptySpace = true;
     // Touch "Move" navigation lock: one-finger drag orbits, taps don't draw or
     // select - so panning/zooming (esp. in a sketch) can't start a drawing.
     bool m_moveModeToggle = false;

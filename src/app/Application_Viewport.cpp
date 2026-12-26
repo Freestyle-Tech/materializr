@@ -7400,8 +7400,13 @@ void Application::renderViewport() {
                         m_sketchBoxSelectActive = false;
 
                         if (glm::distance(mn, mx) < 4.0f) {
-                            // Tiny rect - plain click on empty space. Clear unless Ctrl.
-                            if (!io.KeyCtrl) m_sketchTool->clearElementSelection();
+                            // Tiny rect - plain click on empty space. Multi-select can
+                            // opt into clearing here without changing physical Ctrl behavior.
+                            const bool clearMultiSelection =
+                                m_multiSelectToggle && m_sketchMultiSelectClearOnEmptySpace &&
+                                !(m_window && m_window->lastLeftReleaseWasGesture());
+                            if (!io.KeyCtrl || clearMultiSelection)
+                                m_sketchTool->clearElementSelection();
                         } else {
                             // Project sketch points to viewport-local screen pixels,
                             // pick anything that lands in the rectangle, plus any
@@ -7829,8 +7834,12 @@ void Application::renderViewport() {
                             m_sketchTool->getMode() == SketchToolMode::Reference;
                         ImGui::SetTooltip("%s", refMode
                             ? materializr::tr("Multi-select (Reference): tap an edge to copy the whole connected contour\n(the touch equivalent of holding Ctrl)")
+                            : m_inSketchMode && m_sketchTool &&
+                              m_sketchTool->getMode() == SketchToolMode::Select
+                            ? materializr::tr("Add taps to the current selection\n(the touch equivalent of holding Ctrl)\nLong-press Multi to change empty-space behavior.")
                             : materializr::tr("Add taps to the current selection\n(the touch equivalent of holding Ctrl)"));
                     }
+                    renderMultiSelectOptionsPopup();
                 }
 
                 // Delete the selected sketch elements - the touch twin of the
