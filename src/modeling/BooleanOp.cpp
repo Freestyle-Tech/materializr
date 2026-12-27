@@ -1,3 +1,4 @@
+#include "BoolArgs.h"
 #include "BooleanOp.h"
 #include "../core/UiKeepAlive.h"
 #include "../core/OpProgress.h"
@@ -177,6 +178,7 @@ bool BooleanOp::execute(Document& doc) {
                             tools.Append(prevToolShape);
                             op.SetArguments(args);
                             op.SetTools(tools);
+                            materializr::keepOperands(op);
                         }
                         op.SetRunParallel(Standard_True);
                         if (fuzzy > 0) op.SetFuzzyValue(fuzzy);
@@ -205,6 +207,7 @@ bool BooleanOp::execute(Document& doc) {
                             tools.Append(prevToolShape);
                             op.SetArguments(args);
                             op.SetTools(tools);
+                            materializr::keepOperands(op);
                         }
                         op.SetRunParallel(Standard_True);
                         if (fuzzy > 0) op.SetFuzzyValue(fuzzy);
@@ -235,6 +238,7 @@ bool BooleanOp::execute(Document& doc) {
                             tools.Append(prevToolShape);
                             op.SetArguments(args);
                             op.SetTools(tools);
+                            materializr::keepOperands(op);
                         }
                         op.SetRunParallel(Standard_True);
                         if (fuzzy > 0) op.SetFuzzyValue(fuzzy);
@@ -511,8 +515,9 @@ bool BooleanOp::rehydrateFromReload(const ReloadState& state, Document& /*doc*/)
     // A reloaded step is a run the file already holds: fill the record from
     // the bodies ReloadState carried, so undo()/captureDiff() answer for IT
     // whatever the panel does to the settings afterwards.
-    m_record.reloadedChange(m_targetBodyId, reloadBefore);
     m_tool = ToolUndo{};
+    if (state.stepIsOff) { m_record.clear(); return true; }
+    m_record.reloadedChange(m_targetBodyId, reloadBefore);
     if (!m_keepTool) {
         m_tool.bodyId = m_toolBodyId;
         m_tool.shape  = reloadTool;

@@ -102,6 +102,7 @@ add_library(materializr_core STATIC
     ${CMAKE_SOURCE_DIR}/src/modeling/TopoName.cpp
     ${CMAKE_SOURCE_DIR}/src/modeling/GenerationLedger.cpp
     ${CMAKE_SOURCE_DIR}/src/io/ProjectIO.cpp
+    ${CMAKE_SOURCE_DIR}/src/io/SketchesAtStep.cpp
     ${CMAKE_SOURCE_DIR}/src/io/ImageDecode.cpp
     ${CMAKE_SOURCE_DIR}/src/io/MeshDiskCache.cpp
     ${CMAKE_SOURCE_DIR}/src/io/ImageEncode.cpp
@@ -112,6 +113,7 @@ add_library(materializr_core STATIC
     ${CMAKE_SOURCE_DIR}/src/io/DxfExport.cpp
     ${CMAKE_SOURCE_DIR}/src/io/DxfImport.cpp
     ${CMAKE_SOURCE_DIR}/src/io/ThreeMfExport.cpp
+    ${CMAKE_SOURCE_DIR}/src/io/GltfExport.cpp
     ${CMAKE_SOURCE_DIR}/src/io/StlIO.cpp
     ${CMAKE_SOURCE_DIR}/src/io/RefMeshImport.cpp
     ${CMAKE_SOURCE_DIR}/src/io/MeshDecimate.cpp
@@ -634,6 +636,11 @@ add_executable(test_mode_change_undo test_mode_change_undo.cpp
 target_link_libraries(test_mode_change_undo PRIVATE materializr_core gtest gtest_main)
 add_test(NAME test_mode_change_undo COMMAND test_mode_change_undo)
 
+# test_edit_rollback - a refused edit puts every step and the document back
+add_executable(test_edit_rollback test_edit_rollback.cpp)
+target_link_libraries(test_edit_rollback PRIVATE materializr_core gtest gtest_main)
+add_test(NAME test_edit_rollback COMMAND test_edit_rollback)
+
 # Merge Faces: whole-body vs face-scoped repair of split coplanar faces (#81)
 add_executable(test_merge_faces test_merge_faces.cpp)
 target_link_libraries(test_merge_faces PRIVATE materializr_core gtest gtest_main)
@@ -677,6 +684,12 @@ add_test(NAME test_body_name_on_edit COMMAND test_body_name_on_edit)
 add_executable(test_refused_apply test_refused_apply.cpp)
 target_link_libraries(test_refused_apply PRIVATE materializr_core gtest gtest_main)
 add_test(NAME test_refused_apply COMMAND test_refused_apply)
+
+# test_unsaved_mark - an edited step counts as an unsaved change
+add_executable(test_unsaved_mark test_unsaved_mark.cpp)
+target_include_directories(test_unsaved_mark PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_unsaved_mark PRIVATE materializr_core gtest gtest_main)
+add_test(NAME test_unsaved_mark COMMAND test_unsaved_mark)
 
 # test_move_hole - moving a through-hole (round/square) re-cuts cleanly
 add_executable(test_move_hole test_move_hole.cpp)
@@ -1029,6 +1042,29 @@ add_executable(test_moveface_hollow test_moveface_hollow.cpp)
 target_link_libraries(test_moveface_hollow PRIVATE materializr_core gtest gtest_main)
 add_test(NAME test_moveface_hollow COMMAND test_moveface_hollow)
 
+# test_reopened_step_settings - Move Face from a project file still knows its angle, size
+# and holes; Remove Feature and Move Hole find their face on a rebuilt body
+add_executable(test_reopened_step_settings test_reopened_step_settings.cpp)
+target_link_libraries(test_reopened_step_settings PRIVATE materializr_core gtest gtest_main)
+add_test(NAME test_reopened_step_settings COMMAND test_reopened_step_settings)
+
+# test_lathe_follows_sketch - moving a lathe part moves it, with its axis, and does not
+# change its size
+add_executable(test_lathe_follows_sketch test_lathe_follows_sketch.cpp)
+target_link_libraries(test_lathe_follows_sketch PRIVATE materializr_core gtest gtest_main)
+add_test(NAME test_lathe_follows_sketch COMMAND test_lathe_follows_sketch)
+
+# test_draft_finds_its_face - Draft on a body without named faces survives undo and
+# redo and changes of earlier steps
+add_executable(test_draft_finds_its_face test_draft_finds_its_face.cpp)
+target_link_libraries(test_draft_finds_its_face PRIVATE materializr_core gtest gtest_main)
+add_test(NAME test_draft_finds_its_face COMMAND test_draft_finds_its_face)
+# test_moved_sketch_reopen - a body that was moved with the sketch of its pocket, or a
+# sketch moved without its body: after a reopen the steps still know where it was
+add_executable(test_moved_sketch_reopen test_moved_sketch_reopen.cpp)
+target_link_libraries(test_moved_sketch_reopen PRIVATE materializr_core gtest gtest_main)
+add_test(NAME test_moved_sketch_reopen COMMAND test_moved_sketch_reopen)
+
 # probe_thread_loft - diagnostic: native twist-loft thread build timing/quality
 add_executable(probe_thread_loft probe_thread_loft.cpp)
 target_link_libraries(probe_thread_loft PRIVATE materializr_core)
@@ -1261,6 +1297,15 @@ add_test(NAME test_materials COMMAND test_materials)
 add_executable(test_project_compression test_project_compression.cpp)
 target_link_libraries(test_project_compression PRIVATE materializr_core gtest gtest_main)
 add_test(NAME test_project_compression COMMAND test_project_compression)
+
+# test_unicode_paths - save, open and export in a folder with letters of other alphabets
+add_executable(test_unicode_paths test_unicode_paths.cpp)
+target_include_directories(test_unicode_paths PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_unicode_paths PRIVATE materializr_core gtest gtest_main)
+if(MSVC)
+    target_sources(test_unicode_paths PRIVATE ${CMAKE_SOURCE_DIR}/packaging/windows/utf8.manifest)
+endif()
+add_test(NAME test_unicode_paths COMMAND test_unicode_paths)
 
 # test_hole_tilt - MoveHoleOp Tilt (pin the far rim) and EdgeMove (drag one
 # straight side); round + square holes, and the refusals for curves and folds.
@@ -1549,3 +1594,36 @@ add_executable(test_thread_reuse test_thread_reuse.cpp)
 target_include_directories(test_thread_reuse PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_thread_reuse PRIVATE materializr_core gtest gtest_main)
 add_test(NAME test_thread_reuse COMMAND test_thread_reuse)
+
+# test_later_steps_follow - a step finds its face or edge again after an earlier step changed (#293)
+add_executable(test_later_steps_follow test_later_steps_follow.cpp)
+target_include_directories(test_later_steps_follow PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_later_steps_follow PRIVATE materializr_core gtest gtest_main)
+add_test(NAME test_later_steps_follow COMMAND test_later_steps_follow)
+
+# test_frozen_steps - a step that was off, or had a waiting change, when the project was saved (#289, #291)
+add_executable(test_frozen_steps test_frozen_steps.cpp)
+target_include_directories(test_frozen_steps PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_frozen_steps PRIVATE materializr_core gtest gtest_main)
+add_test(NAME test_frozen_steps COMMAND test_frozen_steps)
+
+# test_save_keeps_file - a save that fails leaves the file that was there alone
+add_executable(test_save_keeps_file test_save_keeps_file.cpp)
+target_include_directories(test_save_keeps_file PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_save_keeps_file PRIVATE materializr_core gtest gtest_main)
+add_test(NAME test_save_keeps_file COMMAND test_save_keeps_file)
+
+# test_slanted_extrude - Extrude with a draft angle is measured from the sketch
+add_executable(test_slanted_extrude test_slanted_extrude.cpp)
+target_link_libraries(test_slanted_extrude PRIVATE materializr_core gtest gtest_main)
+add_test(NAME test_slanted_extrude COMMAND test_slanted_extrude)
+
+# test_engraving_turns_along - an engraving stays on its side when the part is turned
+add_executable(test_engraving_turns_along test_engraving_turns_along.cpp)
+target_link_libraries(test_engraving_turns_along PRIVATE materializr_core gtest gtest_main)
+add_test(NAME test_engraving_turns_along COMMAND test_engraving_turns_along)
+
+# test_starting_body_stays - a step leaves the body it starts from as it is
+add_executable(test_starting_body_stays test_starting_body_stays.cpp)
+target_link_libraries(test_starting_body_stays PRIVATE materializr_core gtest gtest_main)
+add_test(NAME test_starting_body_stays COMMAND test_starting_body_stays)

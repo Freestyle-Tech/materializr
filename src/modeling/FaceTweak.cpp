@@ -12,6 +12,7 @@
 #include <BRepTools.hxx>
 #include <BRepTools_WireExplorer.hxx>
 #include <BRep_Builder.hxx>
+#include <BRepBuilderAPI_Copy.hxx>
 #include <BRep_Tool.hxx>
 #include <GProp_GProps.hxx>
 #include <GeomAPI_IntCS.hxx>
@@ -27,6 +28,8 @@
 #include <ShapeFix_Wire.hxx>
 #include <Standard_ErrorHandler.hxx> // OCC_CATCH_SIGNALS
 #include <TopExp.hxx>
+#include <TopoDS_Compound.hxx>
+#include <TopTools_IndexedMapOfShape.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopTools_IndexedDataMapOfShapeListOfShape.hxx>
 #include <TopTools_ListIteratorOfListOfShape.hxx>
@@ -148,10 +151,11 @@ const char* refusalText(Refusal r) {
     return "";
 }
 
-Result moveFace(const TopoDS_Shape& body, const TopoDS_Face& face,
+// `given` is one solid here, see moveFace() below.
+static Result moveFaceOfSolid(const TopoDS_Shape& given, const TopoDS_Face& picked,
                 const gp_Trsf& xf) {
     Result res;
-    if (body.IsNull() || face.IsNull()) {
+    if (given.IsNull() || picked.IsNull()) {
         res.refusal = Refusal::FaceNotFound;
         return res;
     }
@@ -159,10 +163,23 @@ Result moveFace(const TopoDS_Shape& body, const TopoDS_Face& face,
     try {
         OCC_CATCH_SIGNALS
 
-        bool onBody = false;
-        for (TopExp_Explorer ex(body, TopAbs_FACE); ex.More(); ex.Next())
-            if (ex.Current().IsSame(face)) { onBody = true; break; }
-        if (!onBody) { res.refusal = Refusal::FaceNotFound; return res; }
+        TopTools_IndexedMapOfShape givenFaces, ownFaces;
+        TopExp::MapShapes(given, TopAbs_FACE, givenFaces);
+        const int index = givenFaces.FindIndex(picked);
+        if (index <= 0) { res.refusal = Refusal::FaceNotFound; return res; }
+
+        // Everything below works on edges of its own (the curves and surfaces are
+        // shared). ShapeFix_Face writes into the edges a rebuilt face has in common with
+        // the faces around it, and those are the document's: the body could be invalid
+        // after a refusal, or after a mere preview.
+        const TopoDS_Shape body = BRepBuilderAPI_Copy(given, Standard_False).Shape();
+        TopExp::MapShapes(body, TopAbs_FACE, ownFaces);
+        if (ownFaces.Extent() != givenFaces.Extent()) {
+            res.refusal = Refusal::BuildFailed;
+            return res;
+        }
+        const TopoDS_Face face =
+            TopoDS::Face(ownFaces(index).Oriented(picked.Orientation()));
 
         gp_Pln planeF;
         if (!planeOf(face, planeF)) { res.refusal = Refusal::NotPlanar; return res; }
@@ -508,34 +525,68 @@ Result moveFace(const TopoDS_Shape& body, const TopoDS_Face& face,
             heal.Perform();
             if (!heal.Shape().IsNull()) sewn = heal.Shape();
         }
+        // The outer shell, and one more for each cavity that is closed all round. Sewing
+        // settles orientation among the faces but not which side is inside: a shell on
+        // its own has to enclose a positive volume, and a cavity faces the other way.
+        std::vector<TopoDS_Shell> shells;
+        size_t outer = 0;
+        double most = 0.0;
         for (TopExp_Explorer ex(sewn, TopAbs_SHELL); ex.More(); ex.Next()) {
             TopoDS_Shell shell = TopoDS::Shell(ex.Current());
             BRepBuilderAPI_MakeSolid ms(shell);
-            if (!ms.IsDone()) break;
-            TopoDS_Shape solid = ms.Solid();
-            // Sewing settles orientation among the faces but not which side is
-            // inside; a negative volume is an inside-out solid, and reversing
-            // the shell is the whole fix.
-            if (volumeOf(solid) < 0.0) {
-                shell.Reverse();
-                BRepBuilderAPI_MakeSolid ms2(shell);
-                if (!ms2.IsDone()) break;
-                solid = ms2.Solid();
-            }
-            if (!BRepCheck_Analyzer(solid).IsValid()) {
-                res.refusal = Refusal::Invalid;
-                return res;
-            }
-            if (volumeOf(solid) <= 1e-9) { res.refusal = Refusal::Degenerate; return res; }
-            res.shape = solid;
+            if (!ms.IsDone()) { res.refusal = Refusal::BuildFailed; return res; }
+            const double v = volumeOf(ms.Solid());
+            if (v < 0.0) shell.Reverse();
+            if (std::abs(v) > most) { most = std::abs(v); outer = shells.size(); }
+            shells.push_back(shell);
+        }
+        int had = 0;
+        for (TopExp_Explorer ex(body, TopAbs_SHELL); ex.More(); ex.Next()) ++had;
+        if (shells.empty() || static_cast<int>(shells.size()) != had) {
+            res.refusal = Refusal::BuildFailed;
             return res;
         }
-        res.refusal = Refusal::BuildFailed;
+        BRepBuilderAPI_MakeSolid whole(shells[outer]);
+        for (size_t i = 0; i < shells.size(); ++i)
+            if (i != outer) whole.Add(TopoDS::Shell(shells[i].Reversed()));
+        if (!whole.IsDone()) { res.refusal = Refusal::BuildFailed; return res; }
+        const TopoDS_Shape solid = whole.Solid();
+        if (!BRepCheck_Analyzer(solid).IsValid()) { res.refusal = Refusal::Invalid; return res; }
+        if (volumeOf(solid) <= 1e-9) { res.refusal = Refusal::Degenerate; return res; }
+        res.shape = solid;
         return res;
     } catch (...) {
         res.refusal = Refusal::BuildFailed;
         return res;
     }
+}
+
+// A body can be several pieces (a join that does not touch, an import). Only the one with
+// the face is built again; the others go back in as they are, in the same order. Taking
+// what the rebuild gave for the whole body left one of the pieces, and not always this one.
+Result moveFace(const TopoDS_Shape& body, const TopoDS_Face& face, const gp_Trsf& xf) {
+    TopTools_IndexedMapOfShape solids;
+    if (!body.IsNull()) TopExp::MapShapes(body, TopAbs_SOLID, solids);
+    if (solids.Extent() < 2) return moveFaceOfSolid(body, face, xf);
+    for (int i = 1; i <= solids.Extent(); ++i) {
+        bool has = false;
+        for (TopExp_Explorer ex(solids(i), TopAbs_FACE); ex.More() && !has; ex.Next())
+            has = ex.Current().IsSame(face);
+        if (!has) continue;
+        Result r = moveFaceOfSolid(solids(i), face, xf);
+        if (!r.ok()) return r;
+        BRep_Builder builder;
+        TopoDS_Compound all;
+        builder.MakeCompound(all);
+        for (int k = 1; k <= solids.Extent(); ++k) builder.Add(all, k == i ? r.shape : solids(k));
+        for (TopExp_Explorer ex(body, TopAbs_SHELL, TopAbs_SOLID); ex.More(); ex.Next())
+            builder.Add(all, ex.Current());
+        for (TopExp_Explorer ex(body, TopAbs_FACE, TopAbs_SHELL); ex.More(); ex.Next())
+            builder.Add(all, ex.Current());
+        r.shape = all;
+        return r;
+    }
+    return moveFaceOfSolid(body, face, xf);   // a loose face, or none of this body
 }
 
 } // namespace materializr::tweak

@@ -13,6 +13,7 @@
 #include <functional>
 #include <string>
 #include <set>
+#include <optional>
 #include <unordered_map>
 #include <map>
 #include <glm/glm.hpp>
@@ -454,7 +455,12 @@ private:
     // The name the file picker gave a project, "" if it is not in Open Recent. An
     // Android document address (content:) has no readable name in it.
     std::string recentProjectName(const std::string& ref) const;
-    void saveProjectQuick();    // Save to current path if known, else falls through to saveProject
+    // Save to current path if known, else falls through to saveProject. True when
+    // the project is on the disk now: only then may a caller close it.
+    bool saveProjectQuick();
+    void saveFailed(const std::string& reason);   // log it and tell the user
+    void finishCloseAfterSave();   // what the "Save before..." prompt was asked for
+    void cancelCloseAfterSave();   // not saved: nothing closes, not at a later save either
     // Register the sketch currently being drawn into the Document so a save
     // taken mid-sketch actually contains it. Idempotent; see the definition.
     void flushActiveSketchToDocument();
@@ -518,6 +524,7 @@ private:
     // right before a tab deactivates so inactive tabs always have an exact
     // crash-recovery file.
     bool writeSessionRecoveryNow();   // true = snapshot durable (or nothing to write)
+    bool writeRecoveryCopy();         // the write itself, with the steps if that is quick
 
     // ── Tab lifecycle (UI lands in phase 3; menu + Ctrl+Tab already wired) ──
     // Fresh empty session; does NOT switch to it. Recovery indices recycle
@@ -1111,6 +1118,10 @@ private:
     // (which only moves positions, no structural change) can be committed to
     // history on mouse-up.
     std::shared_ptr<Sketch> m_sketchDragBefore;
+    struct SketchSelectionSnapshot {
+        std::set<int> points, lines, circles, arcs, splines;
+    };
+    std::optional<SketchSelectionSnapshot> m_touchSketchSelectionBeforePress;
 
     // Sketch Move/Rotate gizmo (drawn on the selection centroid in Select mode):
     // axis arrows + free-move dot + rotate ring. Held-drag - clicking a handle
@@ -1188,11 +1199,18 @@ private:
     // prompt. Snapshots immediately on each new committed step, else throttled.
     double m_lastRecoveryWrite = 0.0;    // wall-clock secs of last recovery write
     int    m_lastRecoveryStep = -2;      // history currentStep at last write
+    // What one face in one step costs to write, corrected by every write with
+    // steps (see writeRecoveryCopy). Start values: a laptop, a slow tablet.
+#if defined(MZ_MOBILE)
+    double m_recoveryMsPerFace = 0.25;
+#else
+    double m_recoveryMsPerFace = 0.05;
+#endif
     // Debounce inputs for the recovery writer: when the newest change landed
     // (markDirty stamps non-history changes; the writer itself stamps history
     // step movement) - the snapshot fires once ~5 s AFTER this settles.
     double m_lastChangeSeenAt = 0.0;
-    int    m_lastSeenStepForRecovery = -2;
+    History::ContentMark m_lastSeenMarkForRecovery;
     double m_pendingChangeSince = 0.0;   // oldest unsnapshotted change (burst backstop)
     bool   m_pendingProjectRecovery = false;
     void writeProjectRecoveryIfDue();    // per-frame crash-recovery snapshot
@@ -1643,6 +1661,7 @@ private:
     // exactly once on release; Esc just resets the matrices.
     void gizmoPreviewApply(const glm::mat4& m);
     void gizmoPreviewReset() { gizmoPreviewApply(glm::mat4(1.0f)); }
+    void cancelGizmoDrag();   // everything back to where the drag began; no-op without one
 
     // Standalone-sketch gizmo drag - set when the gizmo is shown on a Sketch
     // selection (no body in the selection, not in sketch-edit, perspective
@@ -1868,6 +1887,7 @@ private:
         TopoDS_Shape launchedFrom;   // doc body at launch - stale-guard
         std::future<TopoDS_Shape> fut;
         int attempts = 1;            // relaunch-on-stale counter (cap 3)
+        unsigned revision = 0;       // History::revision() at launch
         float meshDefl = 0.0f;       // renderer's (linear, angular) request at
         float meshAng = 0.0f;        // launch - see ShapeRenderer::notePreMeshed
         std::shared_ptr<std::atomic<bool>> cancel; // per-job worker token
@@ -1883,8 +1903,10 @@ private:
     void cancelThreadRecuts();
     // Same workers stopped WITHOUT the suspend / toast / perf-log interrupt:
     // for callers that restore the model themselves (a drag Cancel), so no
-    // suspension mark is needed to keep the history honest.
-    void dropThreadRecuts();
+    // suspension mark is needed to keep the history honest. With a revision, only
+    // the ones launched at it or later (a refused edit, EditRolledBackEvent): an
+    // older one belongs to an edit that stays.
+    void dropThreadRecuts(unsigned sinceRevision = 0);
     // Cancel token for the initial-Apply worker (m_threadFuture).
     std::shared_ptr<std::atomic<bool>> m_threadApplyCancel;
     // Abandoned std::async futures (their destructor BLOCKS): parked here and
@@ -2716,7 +2738,7 @@ private:
     // readable name for the title bar and for seeding Save As.
     std::string m_currentProjectName;
     std::vector<AppSettings::RecentProject> m_recentProjects; // Open Recent (persisted)
-    int m_savedAtHistoryStep = -1;             // history index when last saved/loaded
+    History::ContentMark m_savedMark;          // the history when last saved/loaded
     bool m_unsavedNonHistoryChanges = false;   // for mutations outside History (imports, etc.)
 
     // Close-with-unsaved-changes prompt. The prompt is shared between two

@@ -252,6 +252,13 @@ Application::Application(bool safeMode, float uiScaleOverride)
             requestSketchCascade(e.sketchId);
         });
 
+    // A refused edit put the model back, threads included. The re-cuts it started
+    // would now cut a body that already has its thread, or switch the step off.
+    m_eventBus->subscribe<materializr::EditRolledBackEvent>(
+        [this](const materializr::EditRolledBackEvent& e) {
+            dropThreadRecuts(e.revision);
+        });
+
     // Transient status/error messages from non-UI code (plugins, ops).
     m_eventBus->subscribe<materializr::ToastEvent>(
         [this](const materializr::ToastEvent& e) { showToast(e.text, e.seconds); });
@@ -1265,7 +1272,39 @@ bool Application::anyInteractivePreviewActive() const {
            m_patternActive || m_threadActive;
 }
 
+void Application::cancelGizmoDrag() {
+    if (!m_gizmoDragging) return;
+    // The live preview is GPU-only (model matrices on the mesh slots - the document
+    // never moved), so reverting the bodies is just resetting the matrices: no doc
+    // write, no remesh. Sketch planes / construction planes / axes WERE live-written
+    // during the drag, so restore those from their captured before-poses.
+    gizmoPreviewReset();
+    try {
+        for (auto& [sid, plnBefore] : m_sketchGizmoDragSketches) {
+            auto sk = m_document->getSketch(sid);
+            if (sk) sk->setPlane(plnBefore);
+        }
+        for (auto& [pid, plnBefore] : m_planeGizmoDrag)
+            m_document->setPlane(pid, plnBefore);
+        for (auto& a : m_axisGizmoDrag)
+            m_document->setAxis(a.id, a.origin, a.direction);
+    } catch (...) {}
+    m_gizmo->cancelDrag();
+    m_gizmoDragging = false;
+    m_gizmoAngleExact = false;
+    m_gizmoDragOriginalShape.Nullify();
+    m_gizmoDragBodyId = -1;
+    m_gizmoTotalDelta = glm::vec3(0.0f);
+    m_gizmoDragOriginals.clear();
+    m_sketchGizmoDragSketches.clear();
+    m_planeGizmoDrag.clear();
+    m_axisGizmoDrag.clear();
+}
+
 void Application::cancelAllInteractivePreviews() {
+    // A drag that is still held: a sketch or plane is already at the new place, and
+    // nothing ends the drag once another tab or tool has taken the gizmo away.
+    cancelGizmoDrag();
     cancelActiveIops();
     // Legacy history-replay previews write the document every frame; a
     // controller preview running beside one corrupts both restore paths.
@@ -4185,11 +4224,19 @@ void Application::run() {
 #if defined(__ANDROID__)
             // A Save As that finished in there: its document is written by now.
             if (m_recoveryIndexAwaitingCommit >= 0) {
-                if (FileDialogs::lastMobileSaveOk())
+                if (FileDialogs::lastMobileSaveOk()) {
                     clearRecoveryAfterSave(m_recoveryIndexAwaitingCommit);
+                    finishCloseAfterSave();
+                } else {
+                    markDirty();   // the callback took it for saved
+                    saveFailed("the chosen document did not take the copy");
+                }
                 m_recoveryIndexAwaitingCommit = -1;
             }
 #endif
+            if (FileDialogs::takeExportFailed())
+                showToast(materializr::tr("Nothing was exported: there is nothing visible to "
+                                          "export, or the file can't be written there."), 9.0);
             renderSavePrompt();
             // Project recovery takes precedence - one modal at a time, and a
             // restored project supersedes any leftover sketch draft anyway.
@@ -4326,9 +4373,7 @@ void Application::run() {
         for (size_t i = 0; i < m_sessions.size(); ++i) {
             if (i == m_activeSession) continue;
             const auto& s = m_sessions[i];
-            const bool dirty =
-                (s->history && s->history->currentStep() != s->savedAtHistoryStep) ||
-                s->unsavedNonHistoryChanges;
+            const bool dirty = s->dirty();
             if (!dirty || s->projectPath.empty()) continue;
             if (s->history && s->history->canRedo()) continue;
             stashActiveSessionState();
@@ -4366,9 +4411,7 @@ void Application::run() {
     for (size_t i = 0; i < m_sessions.size(); ++i) {
         const auto& s = m_sessions[i];
         if (i != m_activeSession) {
-            const bool dirty =
-                (s->history && s->history->currentStep() != s->savedAtHistoryStep) ||
-                s->unsavedNonHistoryChanges;
+            const bool dirty = s->dirty();
             if (dirty) continue;
         }
         materializr::clearProjectRecovery(s->recoveryIndex);

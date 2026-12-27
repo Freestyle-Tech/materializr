@@ -56,6 +56,7 @@
 #include "plugin/PluginContext.h"
 #include "i18n.h"
 #include <algorithm>
+#include <optional>
 #include <cctype>
 #include <filesystem>
 #include "modeling/ConstructionAxisOp.h"
@@ -1381,6 +1382,8 @@ std::string Application::linkHintFor(bool isBody, int id) const {
 // A completed cascade (nothing deferred, nothing rolled back for being over budget)
 // means the model now matches the active sketch as it stands.
 bool Application::cascadeFromSketchEdit(int sketchId, double budgetMs, bool resync) {
+    std::optional<History::FollowGuard> follows;   // the sketch edit is the change, not this
+    if (m_history) follows.emplace(*m_history);
     const bool done = cascadeFromSketchEditImpl(sketchId, budgetMs, resync);
     if (done && m_inSketchMode && m_activeSketch && sketchId == m_activeSketchId)
         markSketchSynced();
@@ -1502,10 +1505,11 @@ bool Application::cascadeFromSketchEditImpl(int sketchId, double budgetMs, bool 
     // from the final one. A fillet/chamfer re-finding its edges from "the
     // sketch the user just edited" (generative anchors) must read the final
     // state or it looks for the old geometry and fails every time.
-    for (int sid : group)
-        if (auto sk = m_document->getSketch(sid))
-            m_document->setCascadeSketchOverride(
-                sid, std::make_shared<materializr::Sketch>(*sk));
+    // (Pinned again before each try below: a move of the body carries them along.)
+    const auto replay = [&](const std::set<int>* skip) {
+        materializr::pinSketchesForReplay(*m_history, *m_document, group, earliest);
+        return m_history->editStep(earliest, *m_document, /*transactional=*/true, skip);
+    };
 
     // In-sketch budget: History checks it between replayed steps, and the ops
     // that run long booleans (push/pull, lathe) poll it from inside the kernel
@@ -1531,7 +1535,7 @@ bool Application::cascadeFromSketchEditImpl(int sketchId, double budgetMs, bool 
         for (auto& [op, prev] : budgeted) op->setProgressReporter(std::move(prev));
     };
 
-    bool ok = m_history->editStep(earliest, *m_document, /*transactional=*/true);
+    bool ok = replay(nullptr);
     if (!ok && m_history->lastEditAborted()) {
         endBudget();
         m_document->clearCascadeSketchOverrides();
@@ -1569,7 +1573,7 @@ bool Application::cascadeFromSketchEditImpl(int sketchId, double budgetMs, bool 
                          bad, op->name().c_str());
             disabledSteps.push_back(bad);
         }
-        ok = m_history->editStep(earliest, *m_document, /*transactional=*/true, &skipSteps);
+        ok = replay(&skipSteps);
     }
     endBudget();
     if (!ok && m_history->lastEditAborted()) {
@@ -3224,6 +3228,7 @@ bool Application::launchThreadRecut(ThreadOp& op, int attempts) {
     p.bodyId = op.getBodyId();
     p.launchedFrom = live;
     p.attempts = attempts;
+    p.revision = m_history->revision();
     p.cancel = std::make_shared<std::atomic<bool>>(false);
     worker->setCancelToken(p.cancel);
     // Pre-mesh at the CURRENT quality so the renderer reuses the cache
@@ -3360,18 +3365,20 @@ void Application::cancelThreadRecuts() {
                               "suspended; re-enable it in History to re-cut."));
 }
 
-void Application::dropThreadRecuts() {
-    // Stop every pending re-cut leaving the history untouched: no suspension
+void Application::dropThreadRecuts(unsigned sinceRevision) {
+    // Stop the pending re-cuts (all of them by default) leaving the history untouched: no suspension
     // (the Thread steps are not marked), no toast, no perf-log interrupt -
     // for callers that put the model back where it was cut from themselves,
     // which makes everything the suspension would explain moot.
-    for (auto& p : m_threadRecuts) {
+    for (size_t i = 0; i < m_threadRecuts.size();) {
+        auto& p = m_threadRecuts[i];
+        if (p.revision < sinceRevision) { ++i; continue; }
         if (p.cancel) p.cancel->store(true);
         // A std::async future BLOCKS in its destructor, so it cannot just
         // die here: park it to be reaped once the worker actually exits.
         m_threadZombies.push_back(std::move(p.fut));
+        m_threadRecuts.erase(m_threadRecuts.begin() + i);
     }
-    m_threadRecuts.clear();
 }
 
 void Application::flushThreadRecuts() {

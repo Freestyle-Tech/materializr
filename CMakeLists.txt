@@ -26,6 +26,13 @@ set(MATERIALIZR_VERSION_SUFFIX "-beta.2")
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+# Keep our copies of the inline functions of OpenCASCADE to ourselves. Its libraries are
+# built without the checks in them (No_Exception), ours has them. On Linux the two copies
+# count as one function, and the one of the program wins: a check of ours then threw in the
+# middle of a kernel function that was compiled as one that cannot throw, which ends the
+# program, whatever catches there are (Shell on a pipe with a corner).
+set(CMAKE_VISIBILITY_INLINES_HIDDEN ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 # ─── FetchContent dependencies ───────────────────────────────────────────────
@@ -444,6 +451,7 @@ add_executable(materializr
     src/core/ReportSender.cpp
     src/ui/HelpPanel.cpp
     src/io/ProjectIO.cpp
+    src/io/SketchesAtStep.cpp
     src/io/ImageDecode.cpp
     src/io/MeshDiskCache.cpp
     src/io/ImageEncode.cpp
@@ -548,6 +556,8 @@ if(WIN32)
     set_target_properties(materializr PROPERTIES WIN32_EXECUTABLE ON)
     if(MSVC)
         target_link_options(materializr PRIVATE /ENTRY:mainCRTStartup)
+        # File names are UTF-8 for this program, also in a folder such as Jürgen.
+        target_sources(materializr PRIVATE packaging/windows/utf8.manifest)
     endif()
     # GL loader (opengl32.dll only provides GL 1.1). GLEW comes from vcpkg.
     find_package(GLEW REQUIRED)
